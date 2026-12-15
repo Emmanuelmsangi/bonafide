@@ -7,6 +7,9 @@ on:
     paths:
       - "analyze.py"
       - ".github/workflows/update.yml"
+concurrency:
+  group: american-football-data-update
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -28,4 +31,5 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add data/predictions.json
           git diff --cached --quiet || git commit -m "Update American football predictions"
+          git pull --rebase origin master
           git push
