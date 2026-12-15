@@ -105,7 +105,7 @@ def project(game, history, league):
     if min(len(hf), len(af)) < 3:
         return None
     avg = lambda rows, i: sum(x[i] for x in rows) / len(rows)
-    league_scores = [x[i] for x in history[-500:] for i in (1, 2)]
+    league_scores = [score for g in history[-500:] for score in (g["home_points"], g["away_points"]) if score is not None]
     baseline = statistics.mean(league_scores) if league_scores else (22 if league == "NFL" else 28)
     hp = .85 * (.58 * avg(hf, 1) + .42 * avg(af, 2) + 1.25) + .15 * baseline
     ap = .85 * (.58 * avg(af, 1) + .42 * avg(hf, 2)) + .15 * baseline
