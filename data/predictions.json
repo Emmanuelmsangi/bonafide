@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T09:48:39.177237+00:00",
+  "generated_at": "2026-12-15T10:02:49.657379+00:00",
   "games": [],
-  "notice": "NFL feed unavailable: HTTP Error 404: Not Found NCAA: 0 fixtures projected. CFBD_API_KEY is not configured; NCAA feed skipped. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
+  "notice": "NFL feed error: KeyError: 1 NCAA FBS feed error: KeyError: 1 Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
 }
