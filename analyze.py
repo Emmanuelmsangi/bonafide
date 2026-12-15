@@ -191,7 +191,7 @@ def update_tracker(records, predictions, completed_games):
         row["settled"] = True
         row["settled_at"] = datetime.now(timezone.utc).isoformat()
 
-    return sorted(by_id.values(), key=lambda x: x.get("date", ""), reverse=True)
+    return sorted(by_id.values(), key=lambda x: x.get("date", ""))
 
 
 def tracker_summary(records):
@@ -206,7 +206,7 @@ def tracker_summary(records):
         "home_score_mae": mean("home_error"),
         "away_score_mae": mean("away_error"),
         "total_score_mae": mean("total_error"),
-        "records": records[-500:],
+        "records": list(reversed(records[-500:])),
     }
 
 def main():
