@@ -56,7 +56,7 @@ def nfl():
     if not needed.issubset(df.columns): raise ValueError("nflverse schedule file columns changed")
     history=[]; future=[]
     for _,r in df.iterrows():
-        if r["game_type"] not in ("REG","POST") or pd.isna(r["gameday"]): continue
+        if r["game_type"] not in ("REG","WC","DIV","CON","SB") or pd.isna(r["gameday"]): continue
         dt=pd.to_datetime(r["gameday"],utc=True,errors="coerce")
         if pd.isna(dt): continue
         g={"date":dt.isoformat(),"home":str(r["home_team"]),"away":str(r["away_team"]),
