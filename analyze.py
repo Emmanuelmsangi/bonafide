@@ -255,30 +255,24 @@ def main():
             notes.append(f"{label}: {len(result)} games projected from {len(history)} completed results ({len(upcoming)} scheduled games found).")
         except Exception as e:
             notes.append(f"{label} feed error: {type(e).__name__}: {e}")
-    # Pick from one slate only: today in America/Chicago; if there are
-    # no scheduled games today, move to the next calendar day with games.
+    # Pick one slate only: today's games in America/Chicago.
+    # If there are no projectable games today, move forward to the next
+    # date that has projectable fixtures. Rank the full slate and show up to 5.
     local_tz = ZoneInfo("America/Chicago")
     today = datetime.now(local_tz).date()
-    scheduled_by_day = {}
-    for fixture in scheduled_games:
+    total_eligible = len(games)
+    by_day = {}
+    for game in games:
         try:
-            dt = datetime.fromisoformat(fixture["date"].replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(game["date"].replace("Z", "+00:00"))
             day = dt.astimezone(local_tz).date()
             if day >= today:
-                scheduled_by_day.setdefault(day.isoformat(), 0)
-                scheduled_by_day[day.isoformat()] += 1
+                by_day.setdefault(day.isoformat(), []).append(game)
         except (KeyError, ValueError):
             continue
-    target_day = min(scheduled_by_day) if scheduled_by_day else None
-    total_eligible = len(games)
-    day_games = [
-        g for g in games
-        if target_day and datetime.fromisoformat(
-            g["date"].replace("Z", "+00:00")
-        ).astimezone(local_tz).date().isoformat() == target_day
-    ]
-    qualified = [g for g in day_games if g.get("win_probability", 0) >= 60.0]
-    qualified.sort(
+    target_day = min(by_day) if by_day else None
+    day_games = by_day.get(target_day, []) if target_day else []
+    day_games.sort(
         key=lambda x: (
             x.get("win_probability", 0),
             x.get("confidence_score", 0),
@@ -287,7 +281,7 @@ def main():
         ),
         reverse=True,
     )
-    games = sorted(qualified[:5], key=lambda x: x["date"])
+    games = sorted(day_games[:5], key=lambda x: x["date"])
     tracker_records = update_tracker(load_tracker(), games, completed_games)
     tracker = tracker_summary(tracker_records)
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -297,10 +291,10 @@ def main():
         "target_date": target_day,
         "tracker": tracker,
         "notice": " ".join(notes) + (
-            f" Daily slate: {target_day} (America/Chicago), {scheduled_by_day.get(target_day, 0)} scheduled games scanned; showing up to five qualifying picks from this date only, ranked by model-estimated outright winner chance (minimum 60%)."
+            f" Daily slate: {target_day} (America/Chicago). Showing up to five games from this date only, selected from {len(day_games)} projectable fixtures and ranked by model-estimated winner chance."
             if target_day else
-            " No upcoming NFL or NCAA FBS fixtures were found."
-        ) + f" {total_eligible} upcoming games had enough recent data to project. " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees."
+            " No upcoming NFL or NCAA FBS fixtures have enough recent data to project."
+        ) + f" {total_eligible} upcoming games had enough recent data to project across all dates. The model estimate is not a guaranteed betting probability. Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(payload["notice"])
