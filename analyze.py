@@ -78,7 +78,7 @@ def ncaa():
     history=[]; future=[]
     for year in range(max(2014,YEAR-3),YEAR+1):
         for phase in ("regular","postseason"):
-            try: games=fetch("https://api.collegefootballdata.com/games",headers,{"year":year,"seasonType":phase})
+            try: games=fetch("https://api.collegefootballdata.com/games",headers,{"year":year,"seasonType":phase,"classification":"fbs"})
             except Exception as e:
                 if year==YEAR: print(f"College {year} {phase}: {e}")
                 continue
