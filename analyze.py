@@ -141,7 +141,30 @@ def load_tracker():
         return []
     try:
         data = json.loads(OUT.read_text(encoding="utf-8"))
-        return data.get("tracker", {}).get("records", [])
+        saved = data.get("tracker", {}).get("records")
+        if saved is not None:
+            return saved
+        # One-time migration: preserve games from the report that existed
+        # before the tracker was introduced.
+        migrated = []
+        for game in data.get("games", []):
+            row = dict(game)
+            row.update({
+                "predicted_home_points": game["home_points"],
+                "predicted_away_points": game["away_points"],
+                "predicted_total_points": game["total_points"],
+                "predicted_winner": (
+                    game["home"] if game["home_points"] > game["away_points"]
+                    else game["away"] if game["away_points"] > game["home_points"]
+                    else "TIE"
+                ),
+                "predicted_at": data.get("generated_at"),
+                "settled": False,
+                "actual_home_points": None,
+                "actual_away_points": None,
+            })
+            migrated.append(row)
+        return migrated
     except (OSError, json.JSONDecodeError, AttributeError):
         return []
 
