@@ -133,15 +133,90 @@ def build_league(espn_name, label):
         p = project(game, history, label)
         if p:
             result.append(p)
-    return result, len(history), len(future)
+    return result, history, len(future)
+
+
+def load_tracker():
+    if not OUT.exists():
+        return []
+    try:
+        data = json.loads(OUT.read_text(encoding="utf-8"))
+        return data.get("tracker", {}).get("records", [])
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return []
+
+
+def update_tracker(records, predictions, completed_games):
+    # Preserve the first published forecast for each fixture so evaluation
+    # cannot improve artificially by overwriting old predictions.
+    by_id = {str(row.get("id")): row for row in records if row.get("id")}
+    for game in predictions:
+        gid = str(game["id"])
+        if gid not in by_id:
+            row = dict(game)
+            row.update({
+                "predicted_home_points": game["home_points"],
+                "predicted_away_points": game["away_points"],
+                "predicted_total_points": game["total_points"],
+                "predicted_winner": (
+                    game["home"] if game["home_points"] > game["away_points"]
+                    else game["away"] if game["away_points"] > game["home_points"]
+                    else "TIE"
+                ),
+                "predicted_at": datetime.now(timezone.utc).isoformat(),
+                "settled": False,
+                "actual_home_points": None,
+                "actual_away_points": None,
+            })
+            by_id[gid] = row
+
+    finals = {str(g["id"]): g for g in completed_games if g.get("completed")}
+    for gid, row in by_id.items():
+        final = finals.get(gid)
+        if not final or row.get("settled"):
+            continue
+        ah, aa = final.get("home_points"), final.get("away_points")
+        if ah is None or aa is None:
+            continue
+        row["actual_home_points"] = ah
+        row["actual_away_points"] = aa
+        row["actual_total_points"] = ah + aa
+        row["actual_winner"] = (
+            row["home"] if ah > aa else row["away"] if aa > ah else "TIE"
+        )
+        row["home_error"] = round(abs(row["predicted_home_points"] - ah), 1)
+        row["away_error"] = round(abs(row["predicted_away_points"] - aa), 1)
+        row["total_error"] = round(abs(row["predicted_total_points"] - (ah + aa)), 1)
+        row["winner_correct"] = row["predicted_winner"] == row["actual_winner"]
+        row["settled"] = True
+        row["settled_at"] = datetime.now(timezone.utc).isoformat()
+
+    return sorted(by_id.values(), key=lambda x: x.get("date", ""), reverse=True)
+
+
+def tracker_summary(records):
+    settled = [r for r in records if r.get("settled")]
+    count = len(settled)
+    mean = lambda key: round(sum(r[key] for r in settled) / count, 1) if count else None
+    return {
+        "total_predictions": len(records),
+        "settled": count,
+        "pending": len(records) - count,
+        "winner_accuracy": round(100 * sum(bool(r.get("winner_correct")) for r in settled) / count, 1) if count else None,
+        "home_score_mae": mean("home_error"),
+        "away_score_mae": mean("away_error"),
+        "total_score_mae": mean("total_error"),
+        "records": records[-500:],
+    }
 
 def main():
-    games, notes = [], []
+    games, notes, completed_games = [], [], []
     for espn_name, label in (("nfl", "NFL"), ("college-football", "NCAA FBS")):
         try:
-            result, completed, upcoming = build_league(espn_name, label)
+            result, history, upcoming = build_league(espn_name, label)
             games.extend(result)
-            notes.append(f"{label}: {len(result)} games projected from {completed} completed results ({upcoming} scheduled games found).")
+            completed_games.extend(history)
+            notes.append(f"{label}: {len(result)} games projected from {len(history)} completed results ({upcoming} scheduled games found).")
         except Exception as e:
             notes.append(f"{label} feed error: {type(e).__name__}: {e}")
     # Rank games separately for each local calendar day. Publish up to
@@ -168,10 +243,13 @@ def main():
         daily_counts[day] = len(chosen)
         selected.extend(chosen)
     games = sorted(selected, key=lambda x: x["date"])
+    tracker_records = update_tracker(load_tracker(), games, completed_games)
+    tracker = tracker_summary(tracker_records)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "games": games,
+        "tracker": tracker,
         "notice": " ".join(notes) + f" Daily Top 5 filter: showing up to five highest-ranked eligible games per calendar day across NFL and NCAA FBS ({total_eligible} eligible fixtures reviewed; {len(daily_counts)} game days). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
