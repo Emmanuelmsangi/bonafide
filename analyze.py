@@ -1,5 +1,6 @@
 import json, statistics
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import requests
 
@@ -143,24 +144,35 @@ def main():
             notes.append(f"{label}: {len(result)} games projected from {completed} completed results ({upcoming} scheduled games found).")
         except Exception as e:
             notes.append(f"{label} feed error: {type(e).__name__}: {e}")
-    # Rank every eligible NFL and NCAA FBS fixture together, then publish
-    # only the five strongest model-confidence opportunities.
-    games.sort(
-        key=lambda x: (
-            x.get("confidence_score", 0),
-            x.get("rank_score", 0),
-            x.get("sample", 0),
-        ),
-        reverse=True,
-    )
+    # Rank games separately for each local calendar day. Publish up to
+    # five strongest eligible games per day across NFL and NCAA FBS.
+    local_tz = ZoneInfo("America/Chicago")
+    by_day = {}
+    for game in games:
+        dt = datetime.fromisoformat(game["date"].replace("Z", "+00:00"))
+        day = dt.astimezone(local_tz).date().isoformat()
+        by_day.setdefault(day, []).append(game)
     total_eligible = len(games)
-    games = games[:5]
-    games.sort(key=lambda x: x["date"])
+    selected = []
+    daily_counts = {}
+    for day, day_games in sorted(by_day.items()):
+        day_games.sort(
+            key=lambda x: (
+                x.get("confidence_score", 0),
+                x.get("rank_score", 0),
+                x.get("sample", 0),
+            ),
+            reverse=True,
+        )
+        chosen = day_games[:5]
+        daily_counts[day] = len(chosen)
+        selected.extend(chosen)
+    games = sorted(selected, key=lambda x: x["date"])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "games": games,
-        "notice": " ".join(notes) + f" Top 5 filter: showing the five highest-ranked eligible games across NFL and NCAA FBS ({total_eligible} eligible fixtures reviewed). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
+        "notice": " ".join(notes) + f" Daily Top 5 filter: showing up to five highest-ranked eligible games per calendar day across NFL and NCAA FBS ({total_eligible} eligible fixtures reviewed; {len(daily_counts)} game days). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(payload["notice"])
