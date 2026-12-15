@@ -1,4 +1,4 @@
-import json, statistics
+import json, statistics, math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -114,11 +114,23 @@ def project(game, history, league):
     homebuf = volatility_buffer([x[1] for x in hf] + [x[2] for x in af])
     awaybuf = volatility_buffer([x[1] for x in af] + [x[2] for x in hf])
     n = min(len(hf), len(af))
+    # Estimate outright winner chance from recent scoring-margin variation.
+    # This is a model estimate, not a sportsbook probability or guarantee.
+    recent_margins = [(x[1] - x[2]) for x in hf] + [(x[1] - x[2]) for x in af]
+    margin_sd = max(7.0, statistics.pstdev(recent_margins)) if len(recent_margins) >= 4 else 14.0
+    z = (hp - ap) / (margin_sd * math.sqrt(2))
+    home_win_probability = 0.5 * (1 + math.erf(z))
+    predicted_winner = home if hp >= ap else away
+    win_probability = home_win_probability if hp >= ap else 1 - home_win_probability
     return {
         "id": game["id"], "league": league, "date": game["date"],
         "home": home, "away": away,
         "home_points": round(hp, 1), "away_points": round(ap, 1),
         "total_points": round(hp + ap, 1),
+        "predicted_winner": predicted_winner,
+        "win_probability": round(100 * win_probability, 1),
+        "home_win_probability": round(100 * home_win_probability, 1),
+        "margin_sd": round(margin_sd, 1),
         "home_buffer": homebuf, "away_buffer": awaybuf, "total_buffer": totalbuf,
         "sample": n, "valid_total": True, "valid_home": True, "valid_away": True,
         "confidence_score": round(max(0, 100 - abs(totalbuf - 4.5) * 7 - (5 - n) * 9), 1),
@@ -254,15 +266,19 @@ def main():
     selected = []
     daily_counts = {}
     for day, day_games in sorted(by_day.items()):
-        day_games.sort(
+        # Only promote games with at least a 60% model-estimated chance
+        # of the projected outright winner; never pad the list with weak picks.
+        qualified = [g for g in day_games if g.get("win_probability", 0) >= 60.0]
+        qualified.sort(
             key=lambda x: (
+                x.get("win_probability", 0),
                 x.get("confidence_score", 0),
                 x.get("rank_score", 0),
                 x.get("sample", 0),
             ),
             reverse=True,
         )
-        chosen = day_games[:5]
+        chosen = qualified[:5]
         daily_counts[day] = len(chosen)
         selected.extend(chosen)
     games = sorted(selected, key=lambda x: x["date"])
@@ -273,7 +289,7 @@ def main():
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "games": games,
         "tracker": tracker,
-        "notice": " ".join(notes) + f" Daily Top 5 filter: showing up to five highest-ranked eligible games per calendar day across NFL and NCAA FBS ({total_eligible} eligible fixtures reviewed; {len(daily_counts)} game days). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
+        "notice": " ".join(notes) + f" Daily Top 5 filter: up to five strongest games per calendar day across NFL and NCAA FBS, requiring at least 60% model-estimated outright winner probability ({total_eligible} eligible fixtures reviewed; {len(daily_counts)} game days). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(payload["notice"])
