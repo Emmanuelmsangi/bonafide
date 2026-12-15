@@ -51,7 +51,7 @@ def project(game, history, league):
       "rank_score":round(n*10-totalbuf,1)}
 
 def nfl():
-    df=pd.read_csv("https://github.com/nflverse/nflverse-data/releases/download/schedules/schedules.csv")
+    df=pd.read_csv("https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv")
     needed={"game_type","gameday","home_team","away_team","home_score","away_score"}
     if not needed.issubset(df.columns): raise ValueError("nflverse schedule file columns changed")
     history=[]; future=[]
