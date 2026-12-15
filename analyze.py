@@ -145,7 +145,7 @@ def build_league(espn_name, label):
         p = project(game, history, label)
         if p:
             result.append(p)
-    return result, history, len(future)
+    return result, history, future
 
 
 def load_tracker():
@@ -245,20 +245,39 @@ def tracker_summary(records):
     }
 
 def main():
-    games, notes, completed_games = [], [], []
+    games, notes, completed_games, scheduled_games = [], [], [], []
     for espn_name, label in (("nfl", "NFL"), ("college-football", "NCAA FBS")):
         try:
             result, history, upcoming = build_league(espn_name, label)
             games.extend(result)
             completed_games.extend(history)
-            notes.append(f"{label}: {len(result)} games projected from {len(history)} completed results ({upcoming} scheduled games found).")
+            scheduled_games.extend(upcoming)
+            notes.append(f"{label}: {len(result)} games projected from {len(history)} completed results ({len(upcoming)} scheduled games found).")
         except Exception as e:
             notes.append(f"{label} feed error: {type(e).__name__}: {e}")
-    # Publish only five strongest eligible games in the entire daily report.
-    # This is five total picks, not five per date. A 60% minimum model
-    # winner estimate prevents weak games from being added to fill the list.
+    # Pick from one slate only: today in America/Chicago; if there are
+    # no scheduled games today, move to the next calendar day with games.
+    local_tz = ZoneInfo("America/Chicago")
+    today = datetime.now(local_tz).date()
+    scheduled_by_day = {}
+    for fixture in scheduled_games:
+        try:
+            dt = datetime.fromisoformat(fixture["date"].replace("Z", "+00:00"))
+            day = dt.astimezone(local_tz).date()
+            if day >= today:
+                scheduled_by_day.setdefault(day.isoformat(), 0)
+                scheduled_by_day[day.isoformat()] += 1
+        except (KeyError, ValueError):
+            continue
+    target_day = min(scheduled_by_day) if scheduled_by_day else None
     total_eligible = len(games)
-    qualified = [g for g in games if g.get("win_probability", 0) >= 60.0]
+    day_games = [
+        g for g in games
+        if target_day and datetime.fromisoformat(
+            g["date"].replace("Z", "+00:00")
+        ).astimezone(local_tz).date().isoformat() == target_day
+    ]
+    qualified = [g for g in day_games if g.get("win_probability", 0) >= 60.0]
     qualified.sort(
         key=lambda x: (
             x.get("win_probability", 0),
@@ -275,8 +294,13 @@ def main():
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "games": games,
+        "target_date": target_day,
         "tracker": tracker,
-        "notice": " ".join(notes) + f" Daily Top 5 filter: showing no more than five strongest games TOTAL in this daily report across NFL and NCAA FBS, requiring at least 60% model-estimated outright winner probability ({total_eligible} eligible fixtures reviewed). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
+        "notice": " ".join(notes) + (
+            f" Daily slate: {target_day} (America/Chicago), {scheduled_by_day.get(target_day, 0)} scheduled games scanned; showing up to five qualifying picks from this date only, ranked by model-estimated outright winner chance (minimum 60%)."
+            if target_day else
+            " No upcoming NFL or NCAA FBS fixtures were found."
+        ) + f" {total_eligible} upcoming games had enough recent data to project. " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(payload["notice"])
