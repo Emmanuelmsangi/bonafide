@@ -8,8 +8,8 @@ HEADERS = {"User-Agent": "Bonafide-AI-American-Football-Predictor/1.0"}
 YEAR = datetime.now(timezone.utc).year
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/football"
 
-def fetch_scoreboard(league, year, groups=None):
-    params = {"dates": str(year), "limit": 500}
+def fetch_scoreboard(league, year, season_type, groups=None):
+    params = {"dates": str(year), "seasontype": str(season_type), "limit": 500}
     if groups:
         params["groups"] = str(groups)
     r = requests.get(f"{ESPN}/{league}/scoreboard", params=params, headers=HEADERS, timeout=35)
@@ -56,11 +56,17 @@ def espn_games(league):
     years = range(max(2022, YEAR - 4), YEAR + 2)
     unique = {}
     for year in years:
-        events = fetch_scoreboard(league, year, groups=80 if league == "college-football" else None)
-        for event in events:
-            game = parse_event(event, league.upper())
-            if game:
-                unique[game["id"]] = game
+        # Pull regular-season and postseason slates explicitly; a bare
+        # scoreboard request may return only the featured/current slate.
+        for season_type in (2, 3):
+            events = fetch_scoreboard(
+                league, year, season_type,
+                groups=80 if league == "college-football" else None
+            )
+            for event in events:
+                game = parse_event(event, league.upper())
+                if game:
+                    unique[game["id"]] = game
     games = list(unique.values())
     history = [g for g in games if g["completed"]]
     future = []
