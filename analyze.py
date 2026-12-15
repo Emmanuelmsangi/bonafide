@@ -143,12 +143,24 @@ def main():
             notes.append(f"{label}: {len(result)} games projected from {completed} completed results ({upcoming} scheduled games found).")
         except Exception as e:
             notes.append(f"{label} feed error: {type(e).__name__}: {e}")
+    # Rank every eligible NFL and NCAA FBS fixture together, then publish
+    # only the five strongest model-confidence opportunities.
+    games.sort(
+        key=lambda x: (
+            x.get("confidence_score", 0),
+            x.get("rank_score", 0),
+            x.get("sample", 0),
+        ),
+        reverse=True,
+    )
+    total_eligible = len(games)
+    games = games[:5]
     games.sort(key=lambda x: x["date"])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "games": games,
-        "notice": " ".join(notes) + " Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
+        "notice": " ".join(notes) + f" Top 5 filter: showing the five highest-ranked eligible games across NFL and NCAA FBS ({total_eligible} eligible fixtures reviewed). " + "Data source: ESPN public scoreboard (no API key required). Model uses each team's last five completed games and requires at least three. Projections are estimates, not odds or guarantees. Enter your sportsbook line; PASS is deliberate when the model edge is too small."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(payload["notice"])
