@@ -113,7 +113,7 @@ def weighted_mean(values):
 
 
 def new_team_state():
-    return {"elo": 1500.0, "games": [], "last_date": None, "games_played": 0}
+    return {"elo": 1500.0, "off_rating": 0.0, "def_rating": 0.0, "games": [], "last_date": None, "games_played": 0}
 
 
 def get_team_state(states, team):
@@ -155,17 +155,22 @@ def project_from_state(game, states, league, league_average):
     away_scored = weighted_mean([g["scored"] for g in away_form])
     away_allowed = weighted_mean([g["allowed"] for g in away_form])
 
-    # Blend each team's offense with the opposing defense, then shrink toward
-    # the league scoring environment to reduce small-sample extremes.
-    raw_home = 0.56 * home_scored + 0.44 * away_allowed
-    raw_away = 0.56 * away_scored + 0.44 * home_allowed
+    # Dedicated points model: recent matchup form plus opponent-adjusted
+    # offensive and defensive ratings learned only from completed prior games.
     home_advantage = 2.0 if league == "NFL" else 2.5
     elo_difference = home_state["elo"] - away_state["elo"]
-    strength_adjustment = max(-3.5, min(3.5, elo_difference / 100.0 * 1.15))
-    home_points = 0.90 * (raw_home + home_advantage / 2 + strength_adjustment * 0.35) + 0.10 * league_average
-    away_points = 0.90 * (raw_away - home_advantage / 2 - strength_adjustment * 0.35) + 0.10 * league_average
-    home_points = max(3.0, home_points)
-    away_points = max(3.0, away_points)
+    raw_home = 0.56 * home_scored + 0.44 * away_allowed
+    raw_away = 0.56 * away_scored + 0.44 * home_allowed
+    rating_home = league_average + home_state["off_rating"] + away_state["def_rating"] + home_advantage / 2
+    rating_away = league_average + away_state["off_rating"] + home_state["def_rating"] - home_advantage / 2
+    home_points = 0.45 * raw_home + 0.55 * rating_home
+    away_points = 0.45 * raw_away + 0.55 * rating_away
+    # Regress early-season and limited-history estimates toward league scoring.
+    shrink = 0.06 if min(home_state["games_played"], away_state["games_played"]) >= 5 else 0.14
+    home_points = (1.0 - shrink) * home_points + shrink * (league_average + home_advantage / 2)
+    away_points = (1.0 - shrink) * away_points + shrink * (league_average - home_advantage / 2)
+    home_points = max(3.0, min(55.0 if league == "NFL" else 75.0, home_points))
+    away_points = max(3.0, min(55.0 if league == "NFL" else 75.0, away_points))
 
     home_margins = [g["scored"] - g["allowed"] for g in home_form]
     away_margins = [g["scored"] - g["allowed"] for g in away_form]
@@ -233,7 +238,7 @@ def project_from_state(game, states, league, league_average):
     }
 
 
-def update_ratings(game, states, league):
+def update_ratings(game, states, league, league_average):
     home_state = get_team_state(states, game["home"])
     away_state = get_team_state(states, game["away"])
     game_time = parse_time(game["date"])
@@ -243,7 +248,10 @@ def update_ratings(game, states, league):
             days_gap = (game_time - last_date).days
             if days_gap > 240:
                 state["elo"] = 1500.0 + (state["elo"] - 1500.0) * 0.35
+                state["off_rating"] *= 0.20
+                state["def_rating"] *= 0.20
                 state["games"] = []
+                state["games_played"] = 0
         state["last_date"] = game_time
 
     home_elo, away_elo = home_state["elo"], away_state["elo"]
@@ -257,6 +265,18 @@ def update_ratings(game, states, league):
     change = k_factor * margin_multiplier * (actual_home - expected_home)
     home_state["elo"] += change
     away_state["elo"] -= change
+
+    # Learn team offense and defense from the pre-game scoring expectation.
+    # A positive defensive rating means the team tends to concede more points.
+    home_advantage = 2.0 if league == "NFL" else 2.5
+    expected_home_points = league_average + home_state["off_rating"] + away_state["def_rating"] + home_advantage / 2
+    expected_away_points = league_average + away_state["off_rating"] + home_state["def_rating"] - home_advantage / 2
+    alpha = 0.16 if league == "NFL" else 0.13
+    home_state["off_rating"] = max(-12.0, min(12.0, home_state["off_rating"] + alpha * (home_score - expected_home_points)))
+    away_state["off_rating"] = max(-12.0, min(12.0, away_state["off_rating"] + alpha * (away_score - expected_away_points)))
+    home_state["def_rating"] = max(-12.0, min(12.0, home_state["def_rating"] + alpha * (away_score - expected_away_points)))
+    away_state["def_rating"] = max(-12.0, min(12.0, away_state["def_rating"] + alpha * (home_score - expected_home_points)))
+
     home_state["games"].insert(0, {"scored": home_score, "allowed": away_score, "date": game["date"]})
     away_state["games"].insert(0, {"scored": away_score, "allowed": home_score, "date": game["date"]})
     home_state["games"] = home_state["games"][:MAX_FORM_GAMES]
@@ -344,7 +364,7 @@ def build_league(espn_name, label):
                     ),
                 }
                 score_backtest(baseline_metrics, baseline_prediction, game)
-        update_ratings(game, states, label)
+        update_ratings(game, states, label, league_average)
         league_scores.extend([game["home_points"], game["away_points"]])
 
     league_average = statistics.mean(league_scores[-500:]) if league_scores else (22.0 if label == "NFL" else 28.0)
