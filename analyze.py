@@ -343,6 +343,8 @@ def build_league(espn_name, label):
     states = {}
     league_scores = []
     new_metrics, baseline_metrics = empty_metrics(), empty_metrics()
+    recent_new_metrics, recent_baseline_metrics = empty_metrics(), empty_metrics()
+    recent_cutoff_year = YEAR - 2
     eligible_history = 0
 
     for game in history:
@@ -351,6 +353,9 @@ def build_league(espn_name, label):
         if prediction:
             eligible_history += 1
             score_backtest(new_metrics, prediction, game)
+            recent_year = parse_time(game["date"]).year
+            if recent_year >= recent_cutoff_year:
+                score_backtest(recent_new_metrics, prediction, game)
             baseline = legacy_baseline(game, states, league_average, label)
             if baseline:
                 home_points, away_points = baseline
@@ -364,6 +369,8 @@ def build_league(espn_name, label):
                     ),
                 }
                 score_backtest(baseline_metrics, baseline_prediction, game)
+                if recent_year >= recent_cutoff_year:
+                    score_backtest(recent_baseline_metrics, baseline_prediction, game)
         update_ratings(game, states, label, league_average)
         league_scores.extend([game["home_points"], game["away_points"]])
 
@@ -377,6 +384,11 @@ def build_league(espn_name, label):
     backtest = {
         "new_model": finish_metrics(new_metrics),
         "last_five_baseline": finish_metrics(baseline_metrics),
+        "recent_seasons": {
+            "from_year": recent_cutoff_year,
+            "new_model": finish_metrics(recent_new_metrics),
+            "last_five_baseline": finish_metrics(recent_baseline_metrics),
+        },
         "eligible_historical_games": eligible_history,
         "method": "Walk-forward: every historical prediction uses only games completed before that fixture.",
     }
