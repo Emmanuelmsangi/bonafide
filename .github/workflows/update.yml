@@ -21,15 +21,31 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Sync latest tracker and report
+        run: git pull --rebase origin master
       - name: Build NFL and NCAA report
         env:
           CFBD_API_KEY: ${{ secrets.CFBD_API_KEY }}
         run: python analyze.py
-      - name: Publish report
+      - name: Publish report safely
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add data/predictions.json
-          git diff --cached --quiet || git commit -m "Update American football predictions"
-          git pull --rebase origin master
-          git push
+          for attempt in 1 2 3; do
+            git add data/predictions.json
+            if git diff --cached --quiet; then
+              echo "No report changes to publish."
+              exit 0
+            fi
+            git commit -m "Update American football predictions"
+            if git push origin master; then
+              echo "Prediction report published."
+              exit 0
+            fi
+            echo "Branch changed during publish; syncing and rebuilding (attempt $attempt)."
+            git fetch origin master
+            git reset --hard origin/master
+            python analyze.py
+          done
+          echo "Could not publish after three safe attempts."
+          exit 1
