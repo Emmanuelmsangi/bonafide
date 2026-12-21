@@ -485,15 +485,26 @@ def update_tracker(records, predictions, completed_games):
 def tracker_summary(records):
     settled = [r for r in records if r.get("settled")]
     count = len(settled)
-    mean = lambda key: round(sum(r[key] for r in settled) / count, 1) if count and all(r.get(key) is not None for r in settled) else None
+    mean = lambda rows, key: round(sum(r[key] for r in rows) / len(rows), 1) if rows and all(r.get(key) is not None for r in rows) else None
+    by_league = {}
+    for league in ("NFL", "NCAA FBS"):
+        rows = [r for r in settled if r.get("league") == league]
+        by_league[league] = {
+            "settled": len(rows),
+            "winner_accuracy": round(100.0 * sum(bool(r.get("winner_correct")) for r in rows) / len(rows), 1) if rows else None,
+            "home_score_mae": mean(rows, "home_error"),
+            "away_score_mae": mean(rows, "away_error"),
+            "total_score_mae": mean(rows, "total_error"),
+        }
     return {
         "total_predictions": len(records),
         "settled": count,
         "pending": len(records) - count,
         "winner_accuracy": round(100.0 * sum(bool(r.get("winner_correct")) for r in settled) / count, 1) if count else None,
-        "home_score_mae": mean("home_error"),
-        "away_score_mae": mean("away_error"),
-        "total_score_mae": mean("total_error"),
+        "home_score_mae": mean(settled, "home_error"),
+        "away_score_mae": mean(settled, "away_error"),
+        "total_score_mae": mean(settled, "total_error"),
+        "by_league": by_league,
         "records": list(reversed(records[-500:])),
     }
 
