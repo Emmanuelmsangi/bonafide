@@ -392,6 +392,19 @@ def build_league(espn_name, label):
         "eligible_historical_games": eligible_history,
         "method": "Walk-forward: every historical prediction uses only games completed before that fixture.",
     }
+
+    # Calibrate PASS thresholds against recent walk-forward forecast errors.
+    # The model's recent out-of-sample MAE is a better minimum safety margin
+    # than recent-score volatility alone, especially for NCAA scoring.
+    recent = backtest["recent_seasons"]["new_model"]
+    total_error_floor = 0.85 * (recent.get("total_score_mae") or 0.0)
+    home_error_floor = 0.85 * (recent.get("home_score_mae") or 0.0)
+    away_error_floor = 0.85 * (recent.get("away_score_mae") or 0.0)
+    for projection in projections:
+        projection["total_buffer"] = round(max(projection["total_buffer"], total_error_floor), 1)
+        projection["home_buffer"] = round(max(projection["home_buffer"], home_error_floor), 1)
+        projection["away_buffer"] = round(max(projection["away_buffer"], away_error_floor), 1)
+
     return projections, history, future, backtest
 
 
