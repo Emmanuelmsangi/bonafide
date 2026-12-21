@@ -4,15 +4,12 @@ A separate NFL + NCAA FBS game-total and team-total predictor. It does not modif
 
 ## Data sources
 - NFL: public schedules and completed game scores from nflverse.
-- NCAA FBS: CollegeFootballData API. Its free tier advertises 1,000 calls/month and historical game data.
+- NFL and NCAA FBS: ESPN public scoreboard and completed-game results. No paid API key is required by the current workflow.
 
 ## One-time setup
-1. Create a free account and request an API key at https://collegefootballdata.com/.
-2. In this GitHub repository open **Settings → Secrets and variables → Actions → New repository secret**.
-3. Name the secret exactly `CFBD_API_KEY` and paste your key as its value.
-4. Open **Actions → Update American Football Predictions → Run workflow**.
+1. Open **Actions → Update American Football Predictions → Run workflow** to refresh the report manually. The workflow also runs automatically each day.
 
-NFL data does not require the college key. Without it, NCAA is clearly marked unavailable; the system will not invent college fixtures.
+No API key or paid subscription is required for the current ESPN-based feed.
 
 ## Publish the dashboard
 In repository **Settings → Pages**, select **Deploy from a branch**, choose `main` and folder `/(root)`, then Save. The dashboard uses the root `index.html`.
@@ -26,4 +23,4 @@ Each upcoming game can show model projections for:
 Enter the actual sportsbook line in each field. The dashboard returns OVER, UNDER, or PASS. A volatility buffer prevents recommendations when the projected edge is too small. Bookmaker odds are not supplied.
 
 ## Model notes
-The baseline blends each team's most recent five completed game scores and points allowed, with greater weight on the team's own scoring and a modest home-field adjustment. NFL and NCAA histories are kept separate. Projections are withheld when either team has fewer than three recent completed games. Model confidence is a data-quality indicator, not a verified probability of winning a bet. Track settled results before relying on recommendations.
+The model blends each team's most recent five completed game scores and points allowed with separate NFL/NCAA Elo ratings, opponent scoring defense, and home-field adjustment. NFL and NCAA histories are kept separate. Projections are withheld when either team has fewer than three recent completed games. The daily dashboard displays up to ten eligible fixtures. OVER/UNDER buffers are raised when recent walk-forward score errors indicate greater uncertainty. Winner estimates and data-confidence scores are not verified probabilities of winning a bet. The tracker reports NFL and NCAA results separately; allow a meaningful number of settled games before judging performance. The system does not currently ingest live injury, quarterback, or weather feeds, so check team news before using a sportsbook line.
