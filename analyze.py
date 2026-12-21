@@ -537,7 +537,7 @@ def main():
         ),
         reverse=True,
     )
-    games = sorted(day_games[:5], key=lambda x: x["date"])
+    games = sorted(day_games[:10], key=lambda x: x["date"])
 
     tracker_records = update_tracker(load_tracker(), games, completed_games)
     tracker = tracker_summary(tracker_records)
@@ -549,13 +549,13 @@ def main():
         "tracker": tracker,
         "backtest": backtests,
         "notice": " ".join(notes) + (
-            f" Daily slate: {target_day} (America/Chicago). Showing up to five games from this date only, "
+            f" Daily slate: {target_day} (America/Chicago). Showing up to ten games from this date only, "
             f"ranked by model edge and data confidence from {len(day_games)} eligible fixtures."
             if target_day else
             " No upcoming NFL or NCAA FBS fixtures have enough recent data to project."
         ) + f" {total_eligible} upcoming games had enough recent data across all dates. "
         "The revised model combines separate NFL/NCAA Elo ratings, weighted last-five scoring form, "
-        "opponent defense, home advantage and historical walk-forward validation. "
+        "opponent defense, home advantage, historical walk-forward validation, and OVER/UNDER buffers calibrated to recent out-of-sample score errors. "
         "Winner probabilities are model estimates, not guarantees. The tracker preserves the first published prediction."
     }
     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
